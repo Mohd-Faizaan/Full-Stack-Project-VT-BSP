@@ -1,4 +1,10 @@
 <?php
+// Get current admin user details to check permissions
+$stmt = $pdo->prepare("SELECT permissions FROM admin_users WHERE user_id = ?");
+$stmt->execute([$_SESSION['user_id']]);
+$current_admin = $stmt->fetch();
+$is_system_admin = $current_admin && $current_admin['permissions'] === 'all';
+
 // Handle form submission
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (isset($_POST['add_admin'])) {
@@ -7,7 +13,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
         $full_name = sanitize($_POST['full_name']);
         $department = sanitize($_POST['department']);
-        $permissions = sanitize($_POST['permissions']);
         
         // Check if username or email already exists
         $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ? OR email = ?");
@@ -23,9 +28,9 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $stmt->execute([$username, $email, $password]);
                 $user_id = $pdo->lastInsertId();
                 
-                // Insert into admin_users table
-                $stmt = $pdo->prepare("INSERT INTO admin_users (user_id, full_name, department, permissions) VALUES (?, ?, ?, ?)");
-                $stmt->execute([$user_id, $full_name, $department, $permissions]);
+                // Insert into admin_users table with 'admin' permissions (not 'all')
+                $stmt = $pdo->prepare("INSERT INTO admin_users (user_id, full_name, department, permissions) VALUES (?, ?, ?, 'admin')");
+                $stmt->execute([$user_id, $full_name, $department]);
                 
                 $pdo->commit();
                 $success_message = "Admin user added successfully!";
@@ -40,18 +45,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         $admin_id = intval($_POST['admin_id']);
         $full_name = sanitize($_POST['full_name']);
         $department = sanitize($_POST['department']);
-        $permissions = sanitize($_POST['permissions']);
         $status = $_POST['status'];
         
-        $stmt = $pdo->prepare("UPDATE admin_users SET full_name = ?, department = ?, permissions = ?, status = ? WHERE id = ?");
-        if ($stmt->execute([$full_name, $department, $permissions, $status, $admin_id])) {
+        $stmt = $pdo->prepare("UPDATE admin_users SET full_name = ?, department = ?, status = ? WHERE id = ?");
+        if ($stmt->execute([$full_name, $department, $status, $admin_id])) {
             $success_message = "Admin user updated successfully!";
         } else {
             $error_message = "Error updating admin user!";
         }
     }
     
-    if (isset($_POST['delete_admin'])) {
+    if (isset($_POST['delete_admin']) && $is_system_admin) {
         $admin_id = intval($_POST['admin_id']);
         
         // Get user_id first
@@ -154,18 +158,8 @@ $admin_users = $stmt->fetchAll();
             </div>
         </div>
         
+        <?php if ($edit_admin): ?>
         <div class="form-row">
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="permissions">Permissions:</label>
-                    <select id="permissions" name="permissions" style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;">
-                        <option value="all" <?php echo ($edit_admin && $edit_admin['permissions'] == 'all') ? 'selected' : ''; ?>>All Permissions</option>
-                        <option value="limited" <?php echo ($edit_admin && $edit_admin['permissions'] == 'limited') ? 'selected' : ''; ?>>Limited Permissions</option>
-                        <option value="view_only" <?php echo ($edit_admin && $edit_admin['permissions'] == 'view_only') ? 'selected' : ''; ?>>View Only</option>
-                    </select>
-                </div>
-            </div>
-            <?php if ($edit_admin): ?>
             <div class="form-col">
                 <div class="form-group">
                     <label for="status">Status:</label>
@@ -175,8 +169,8 @@ $admin_users = $stmt->fetchAll();
                     </select>
                 </div>
             </div>
-            <?php endif; ?>
         </div>
+        <?php endif; ?>
         
         <div style="display: flex; gap: 10px;">
             <button type="submit" name="<?php echo $edit_admin ? 'update_admin' : 'add_admin'; ?>" class="btn">
@@ -197,7 +191,7 @@ $admin_users = $stmt->fetchAll();
                 <th>Full Name</th>
                 <th>Email</th>
                 <th>Department</th>
-                <th>Permissions</th>
+                <th>Type</th>
                 <th>Status</th>
                 <th>Created</th>
                 <th>Actions</th>
@@ -212,9 +206,9 @@ $admin_users = $stmt->fetchAll();
                     <td><?php echo htmlspecialchars($admin['department']); ?></td>
                     <td>
                         <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; 
-                            background: <?php echo $admin['permissions'] == 'all' ? '#007bff' : '#6c757d'; ?>; 
+                            background: <?php echo $admin['permissions'] == 'all' ? '#dc3545' : '#17a2b8'; ?>; 
                             color: white;">
-                            <?php echo ucfirst($admin['permissions']); ?>
+                            <?php echo $admin['permissions'] == 'all' ? 'System Admin' : 'Admin'; ?>
                         </span>
                     </td>
                     <td>
@@ -228,7 +222,7 @@ $admin_users = $stmt->fetchAll();
                     <td>
                         <a href="?page=admin_users&edit=<?php echo $admin['id']; ?>" class="btn" 
                            style="padding: 5px 10px; font-size: 12px; margin-right: 5px;">Edit</a>
-                        <?php if ($admin['user_id'] != $_SESSION['user_id']): ?>
+                        <?php if ($is_system_admin && $admin['user_id'] != $_SESSION['user_id']): ?>
                         <form method="POST" style="display: inline;">
                             <input type="hidden" name="admin_id" value="<?php echo $admin['id']; ?>">
                             <button type="submit" name="delete_admin" class="btn btn-secondary" 
@@ -237,6 +231,8 @@ $admin_users = $stmt->fetchAll();
                                 Delete
                             </button>
                         </form>
+                        <?php elseif (!$is_system_admin): ?>
+                        <span style="color: #6c757d; font-size: 12px; font-style: italic;">No Delete Access</span>
                         <?php endif; ?>
                     </td>
                 </tr>
@@ -244,3 +240,9 @@ $admin_users = $stmt->fetchAll();
         </tbody>
     </table>
 </div>
+
+<?php if (!$is_system_admin): ?>
+<div class="alert alert-info" style="margin-top: 20px;">
+    <strong>Note:</strong> Only System Administrators can delete admin accounts. You have standard admin privileges.
+</div>
+<?php endif; ?>

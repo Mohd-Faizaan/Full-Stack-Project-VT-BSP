@@ -1,16 +1,11 @@
 <?php
-// Database configuration
-//define('DB_HOST', 'localhost');
-//define('DB_USER', 'root');
-//define('DB_PASS', '');
-//define('DB_NAME', 'vt_training_system');
-
-
+require_once 'user/functions.php';
 define('DB_HOST', 'localhost');
 define('DB_USER', 'root');
 define('DB_PASS', '');
 define('DB_NAME', 'vt_training_system');
 // Start session
+
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
@@ -37,13 +32,13 @@ function redirectTo($location) {
     exit();
 }
 
-function sanitize($data) {
-    return htmlspecialchars(strip_tags(trim($data)));
-}
+//function sanitize($data) {
+  //  return htmlspecialchars(strip_tags(trim($data)));
+//}
 
-function generateApplicationId() {
-    return 'VT' . date('Y') . rand(10000, 99999);
-}
+//function generateApplicationId() {
+  //  return 'VT' . date('Y') . rand(10000, 99999);
+//}
 
 // Check if user is logged in and redirect accordingly
 function checkUserRole() {

@@ -1,0 +1,2 @@
+on section_3 on line 103 is being replaced by AND JSON_EXTRACT(fs.section_data, '$.training_start_date') = ?
+to the current because of the mydql version AND on line 34 

@@ -3,28 +3,22 @@
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     if (isset($_POST['add_course'])) {
         $course_name = sanitize($_POST['course_name']);
-        $course_code = sanitize($_POST['course_code']);
-        $description = sanitize($_POST['description']);
-        $duration_weeks = intval($_POST['duration_weeks']);
         
-        $stmt = $pdo->prepare("INSERT INTO courses (course_name, course_code, description, duration_weeks) VALUES (?, ?, ?, ?)");
-        if ($stmt->execute([$course_name, $course_code, $description, $duration_weeks])) {
+        $stmt = $pdo->prepare("INSERT INTO courses (course_name) VALUES (?)");
+        if ($stmt->execute([$course_name])) {
             $success_message = "Course added successfully!";
         } else {
-            $error_message = "Error adding course! Course code might already exist.";
+            $error_message = "Error adding course!";
         }
     }
     
     if (isset($_POST['update_course'])) {
         $id = intval($_POST['course_id']);
         $course_name = sanitize($_POST['course_name']);
-        $course_code = sanitize($_POST['course_code']);
-        $description = sanitize($_POST['description']);
-        $duration_weeks = intval($_POST['duration_weeks']);
         $status = $_POST['status'];
         
-        $stmt = $pdo->prepare("UPDATE courses SET course_name = ?, course_code = ?, description = ?, duration_weeks = ?, status = ? WHERE id = ?");
-        if ($stmt->execute([$course_name, $course_code, $description, $duration_weeks, $status, $id])) {
+        $stmt = $pdo->prepare("UPDATE courses SET course_name = ?, status = ? WHERE id = ?");
+        if ($stmt->execute([$course_name, $status, $id])) {
             $success_message = "Course updated successfully!";
         } else {
             $error_message = "Error updating course!";
@@ -78,28 +72,6 @@ $courses = $stmt->fetchAll();
                            value="<?php echo $edit_course ? htmlspecialchars($edit_course['course_name']) : ''; ?>" required>
                 </div>
             </div>
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="course_code">Course Code:</label>
-                    <input type="text" id="course_code" name="course_code" 
-                           value="<?php echo $edit_course ? htmlspecialchars($edit_course['course_code']) : ''; ?>" required>
-                </div>
-            </div>
-        </div>
-        
-        <div class="form-group">
-            <label for="description">Description:</label>
-            <textarea id="description" name="description" rows="4" style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;"><?php echo $edit_course ? htmlspecialchars($edit_course['description']) : ''; ?></textarea>
-        </div>
-        
-        <div class="form-row">
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="duration_weeks">Duration (Weeks):</label>
-                    <input type="number" id="duration_weeks" name="duration_weeks" min="1" max="52" 
-                           value="<?php echo $edit_course ? $edit_course['duration_weeks'] : ''; ?>" required>
-                </div>
-            </div>
             <?php if ($edit_course): ?>
             <div class="form-col">
                 <div class="form-group">
@@ -128,9 +100,7 @@ $courses = $stmt->fetchAll();
     <table>
         <thead>
             <tr>
-                <th>Course Code</th>
                 <th>Course Name</th>
-                <th>Duration</th>
                 <th>Status</th>
                 <th>Created</th>
                 <th>Actions</th>
@@ -139,9 +109,7 @@ $courses = $stmt->fetchAll();
         <tbody>
             <?php foreach ($courses as $course): ?>
                 <tr>
-                    <td><strong><?php echo htmlspecialchars($course['course_code']); ?></strong></td>
-                    <td><?php echo htmlspecialchars($course['course_name']); ?></td>
-                    <td><?php echo $course['duration_weeks']; ?> weeks</td>
+                    <td><strong><?php echo htmlspecialchars($course['course_name']); ?></strong></td>
                     <td>
                         <span style="padding: 4px 8px; border-radius: 4px; font-size: 12px; 
                             background: <?php echo $course['status'] == 'active' ? '#28a745' : '#6c757d'; ?>; 

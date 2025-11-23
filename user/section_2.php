@@ -1,182 +1,398 @@
 <?php
+
 // Handle form submission
 if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['save_section_2'])) {
-    $form_data = [
-        'qualification' => sanitize($_POST['qualification']),
-        'board_university' => sanitize($_POST['board_university']),
-        'passing_year' => intval($_POST['passing_year']),
-        'percentage' => floatval($_POST['percentage']),
-        'computer_knowledge' => $_POST['computer_knowledge'],
-        'previous_training' => $_POST['previous_training'],
-        'previous_training_details' => sanitize($_POST['previous_training_details']),
-        'employment_status' => $_POST['employment_status'],
-        'current_occupation' => sanitize($_POST['current_occupation'])
-    ];
+    $form_data = array(
+        'course_name' => $_POST['course_name'],
+        'branch' => strtoupper(sanitize($_POST['branch'])),
+        'college_name' => strtoupper(sanitize($_POST['college_name'])),
+        'city_name' => strtoupper(sanitize($_POST['city_name']))
+
+    );
     
     // Check if section 2 already exists
     $stmt = $pdo->prepare("SELECT id FROM form_sections WHERE application_id = ? AND section_number = 2");
-    $stmt->execute([$user_application['id']]);
+    $stmt->execute(array($user_application['id']));
     $existing_section = $stmt->fetch();
     
     if ($existing_section) {
         // Update existing section
         $stmt = $pdo->prepare("UPDATE form_sections SET section_data = ?, completed = 1, completed_at = NOW() WHERE id = ?");
-        $stmt->execute([json_encode($form_data), $existing_section['id']]);
+        $stmt->execute(array(json_encode($form_data), $existing_section['id']));
     } else {
         // Insert new section
         $stmt = $pdo->prepare("INSERT INTO form_sections (application_id, section_number, section_data, completed, completed_at) VALUES (?, 2, ?, 1, NOW())");
-        $stmt->execute([$user_application['id'], json_encode($form_data)]);
+        $stmt->execute(array($user_application['id'], json_encode($form_data)));
     }
     
     // Update current section to 3
-    $stmt = $pdo->prepare("UPDATE user_applications SET current_section = 3 WHERE id = ?");
-    $stmt->execute([$user_application['id']]);
+    $stmt = $pdo->prepare("UPDATE user_applications SET current_section = GREATEST(current_section, 3) WHERE id = ?");
+    $stmt->execute(array($user_application['id']));
     
-    // Redirect to refresh the page
-    redirectTo('dashboard.php');
+    $success_message = "Course information saved successfully!";
+    
+    // Refresh to update progress
+    echo "<script>setTimeout(function() { location.reload(); }, 1500);</script>";
+}
+
+// Handle AJAX request for section navigation
+if ($_SERVER['REQUEST_METHOD'] == 'POST' && isset($_POST['update_current_section'])) {
+    $target_section = (int)$_POST['update_current_section'];
+    
+    try {
+        // Update current section in database
+        $stmt = $pdo->prepare("UPDATE user_applications SET current_section = ? WHERE id = ?");
+        $stmt->execute(array($target_section, $user_application['id']));
+        
+        // Return JSON response
+        header('Content-Type: application/json');
+        echo json_encode(array('status' => 'success', 'message' => 'Section updated successfully'));
+        exit;
+    } catch (Exception $e) {
+        header('Content-Type: application/json');
+        header('HTTP/1.1 500 Internal Server Error');
+        echo json_encode(array('status' => 'error', 'message' => 'Failed to update section'));
+        exit;
+    }
 }
 
 // Get existing data if available
-$section_data = isset($sections_data[2]) ? json_decode($sections_data[2]['section_data'], true) : [];
+$section_data = isset($sections_data[2]) ? json_decode($sections_data[2]['section_data'], true) : array();
+
+// Fetch active courses from database (only course names)
+$stmt = $pdo->query("SELECT id, course_name FROM courses WHERE status = 'active' ORDER BY course_name ASC");
+$available_courses = $stmt->fetchAll();
 ?>
 
 <div class="form-container">
-    <h2>Section 2: Educational & Professional Background</h2>
+    <h2>Section 2: Course Information</h2>
     
-    <form method="POST">
+    <?php if (isset($success_message)): ?>
+        <div class="alert alert-success"><?php echo $success_message; ?></div>
+    <?php endif; ?>
+    
+    <form method="POST" autocomplete="off">
         <div class="form-row">
             <div class="form-col">
                 <div class="form-group">
-                    <label for="qualification">Highest Qualification: <span style="color: red;">*</span></label>
-                    <select id="qualification" name="qualification" required style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;">
-                        <option value="">Select Qualification</option>
-                        <option value="10th" <?php echo (isset($section_data['qualification']) && $section_data['qualification'] == '10th') ? 'selected' : ''; ?>>10th Pass</option>
-                        <option value="12th" <?php echo (isset($section_data['qualification']) && $section_data['qualification'] == '12th') ? 'selected' : ''; ?>>12th Pass</option>
-                        <option value="diploma" <?php echo (isset($section_data['qualification']) && $section_data['qualification'] == 'diploma') ? 'selected' : ''; ?>>Diploma</option>
-                        <option value="graduation" <?php echo (isset($section_data['qualification']) && $section_data['qualification'] == 'graduation') ? 'selected' : ''; ?>>Graduation</option>
-                        <option value="post_graduation" <?php echo (isset($section_data['qualification']) && $section_data['qualification'] == 'post_graduation') ? 'selected' : ''; ?>>Post Graduation</option>
-                    </select>
+                    <label for="course_name">Course Name: <span class="required">*</span></label>
+                    <div class="custom-select">
+                        <select id="course_name" name="course_name" required>
+                            <option value="">Select Course</option>
+                            <?php if (empty($available_courses)): ?>
+                                <!-- Fallback options if no courses are added by admin -->
+                                <option value="BE" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'BE') ? 'selected' : ''; ?>>BE (Bachelor of Engineering)</option>
+                                <option value="BTech" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'BTech') ? 'selected' : ''; ?>>B.Tech (Bachelor of Technology)</option>
+                                <option value="Diploma" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'Diploma') ? 'selected' : ''; ?>>Diploma in Engineering</option>
+                                <option value="MTech" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'MTech') ? 'selected' : ''; ?>>M.Tech (Master of Technology)</option>
+                                <option value="ME" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'ME') ? 'selected' : ''; ?>>ME (Master of Engineering)</option>
+                                <option value="BSc" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'BSc') ? 'selected' : ''; ?>>B.Sc (Bachelor of Science)</option>
+                                <option value="MSc" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'MSc') ? 'selected' : ''; ?>>M.Sc (Master of Science)</option>
+                                <option value="BCA" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'BCA') ? 'selected' : ''; ?>>BCA (Bachelor of Computer Applications)</option>
+                                <option value="MCA" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'MCA') ? 'selected' : ''; ?>>MCA (Master of Computer Applications)</option>
+                                <option value="BBA" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'BBA') ? 'selected' : ''; ?>>BBA (Bachelor of Business Administration)</option>
+                                <option value="MBA" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'MBA') ? 'selected' : ''; ?>>MBA (Master of Business Administration)</option>
+                                <option value="Other" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'Other') ? 'selected' : ''; ?>>Other</option>
+                            <?php else: ?>
+                                <!-- Dynamic options from admin-added courses -->
+                                <?php foreach ($available_courses as $course): ?>
+                                    <option value="<?php echo htmlspecialchars($course['course_name']); ?>"
+                                        <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == $course['course_name']) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($course['course_name']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                                <!-- Always keep "Other" option -->
+                                <option value="Other" <?php echo (isset($section_data['course_name']) && $section_data['course_name'] == 'Other') ? 'selected' : ''; ?>>Other</option>
+                            <?php endif; ?>
+                        </select>
+                    </div>
                 </div>
             </div>
             <div class="form-col">
                 <div class="form-group">
-                    <label for="board_university">Board/University: <span style="color: red;">*</span></label>
-                    <input type="text" id="board_university" name="board_university" 
-                           value="<?php echo isset($section_data['board_university']) ? htmlspecialchars($section_data['board_university']) : ''; ?>" required>
+                    <label for="branch">Branch/Specialization: <span class="required">*</span></label>
+                    <input type="text" id="branch" name="branch" 
+                           value="<?php echo isset($section_data['branch']) ? htmlspecialchars($section_data['branch']) : ''; ?>" 
+                           placeholder="Enter your branch/specialization (e.g., MECHANICAL, COMPUTER SCIENCE, etc.)"
+                           required>
+                    <small style="color: #7f8c8d; font-size: 0.8rem;">Examples: Mechanical, Computer Science, Electronics, Civil, etc.</small>
                 </div>
             </div>
         </div>
         
-        <div class="form-row">
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="passing_year">Passing Year: <span style="color: red;">*</span></label>
-                    <select id="passing_year" name="passing_year" required style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;">
-                        <option value="">Select Year</option>
-                        <?php 
-                        $current_year = date('Y');
-                        for ($year = $current_year; $year >= ($current_year - 30); $year--): ?>
-                            <option value="<?php echo $year; ?>" <?php echo (isset($section_data['passing_year']) && $section_data['passing_year'] == $year) ? 'selected' : ''; ?>>
-                                <?php echo $year; ?>
-                            </option>
-                        <?php endfor; ?>
-                    </select>
-                </div>
-            </div>
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="percentage">Percentage/CGPA: <span style="color: red;">*</span></label>
-                    <input type="number" id="percentage" name="percentage" step="0.01" min="0" max="100" 
-                           value="<?php echo isset($section_data['percentage']) ? $section_data['percentage'] : ''; ?>" required>
-                </div>
-            </div>
-        </div>
-        
-        <div class="form-row">
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="computer_knowledge">Computer Knowledge: <span style="color: red;">*</span></label>
-                    <select id="computer_knowledge" name="computer_knowledge" required style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;">
-                        <option value="">Select Level</option>
-                        <option value="basic" <?php echo (isset($section_data['computer_knowledge']) && $section_data['computer_knowledge'] == 'basic') ? 'selected' : ''; ?>>Basic</option>
-                        <option value="intermediate" <?php echo (isset($section_data['computer_knowledge']) && $section_data['computer_knowledge'] == 'intermediate') ? 'selected' : ''; ?>>Intermediate</option>
-                        <option value="advanced" <?php echo (isset($section_data['computer_knowledge']) && $section_data['computer_knowledge'] == 'advanced') ? 'selected' : ''; ?>>Advanced</option>
-                        <option value="none" <?php echo (isset($section_data['computer_knowledge']) && $section_data['computer_knowledge'] == 'none') ? 'selected' : ''; ?>>No Knowledge</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-col">
-                <div class="form-group">
-                    <label for="previous_training">Any Previous Vocational Training: <span style="color: red;">*</span></label>
-                    <select id="previous_training" name="previous_training" required style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;">
-                        <option value="">Select Option</option>
-                        <option value="yes" <?php echo (isset($section_data['previous_training']) && $section_data['previous_training'] == 'yes') ? 'selected' : ''; ?>>Yes</option>
-                        <option value="no" <?php echo (isset($section_data['previous_training']) && $section_data['previous_training'] == 'no') ? 'selected' : ''; ?>>No</option>
-                    </select>
-                </div>
-            </div>
-        </div>
-        
-        <div class="form-group" id="training_details_group" <?php echo (!isset($section_data['previous_training']) || $section_data['previous_training'] != 'yes') ? 'style="display: none;"' : ''; ?>>
-            <label for="previous_training_details">Previous Training Details:</label>
-            <textarea id="previous_training_details" name="previous_training_details" rows="3" 
-                      placeholder="Please provide details about your previous vocational training..."
-                      style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;"><?php echo isset($section_data['previous_training_details']) ? htmlspecialchars($section_data['previous_training_details']) : ''; ?></textarea>
+        <div class="form-group">
+            <label for="college_name">College/Institution Name: <span class="required">*</span></label>
+            <input type="text" id="college_name" name="college_name" 
+                   value="<?php echo isset($section_data['college_name']) ? htmlspecialchars($section_data['college_name']) : ''; ?>" 
+                   placeholder="Enter full name of your college/institution"
+                   required>
+            <small style="color: #7f8c8d; font-size: 0.8rem;">Enter the complete official name of your educational institution</small>
         </div>
         
         <div class="form-row">
             <div class="form-col">
                 <div class="form-group">
-                    <label for="employment_status">Current Employment Status: <span style="color: red;">*</span></label>
-                    <select id="employment_status" name="employment_status" required style="width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 5px;">
-                        <option value="">Select Status</option>
-                        <option value="unemployed" <?php echo (isset($section_data['employment_status']) && $section_data['employment_status'] == 'unemployed') ? 'selected' : ''; ?>>Unemployed</option>
-                        <option value="employed" <?php echo (isset($section_data['employment_status']) && $section_data['employment_status'] == 'employed') ? 'selected' : ''; ?>>Employed</option>
-                        <option value="self_employed" <?php echo (isset($section_data['employment_status']) && $section_data['employment_status'] == 'self_employed') ? 'selected' : ''; ?>>Self Employed</option>
-                        <option value="student" <?php echo (isset($section_data['employment_status']) && $section_data['employment_status'] == 'student') ? 'selected' : ''; ?>>Student</option>
-                    </select>
+                    <label for="city_name">City: <span class="required">*</span></label>
+                    <input type="text" id="city_name" name="city_name" 
+                           value="<?php echo isset($section_data['city_name']) ? htmlspecialchars($section_data['city_name']) : ''; ?>" 
+                           placeholder="Enter city where your college is located"
+                           required>
                 </div>
             </div>
             <div class="form-col">
-                <div class="form-group" id="occupation_group" <?php echo (!isset($section_data['employment_status']) || $section_data['employment_status'] == 'unemployed') ? 'style="display: none;"' : ''; ?>>
-                    <label for="current_occupation">Current Occupation:</label>
-                    <input type="text" id="current_occupation" name="current_occupation" 
-                           value="<?php echo isset($section_data['current_occupation']) ? htmlspecialchars($section_data['current_occupation']) : ''; ?>">
-                </div>
+                <!-- Empty column for spacing -->
             </div>
         </div>
         
-        <div style="margin-top: 30px; display: flex; gap: 10px;">
-            <a href="javascript:history.back()" class="btn btn-secondary">Previous Section</a>
-            <button type="submit" name="save_section_2" class="btn">Save & Continue to Section 3</button>
+        <div class="alert alert-info">
+            <strong>Note:</strong> Please ensure all information matches exactly with your educational certificates and documents. 
+            This information will be verified during the document submission process.
+        </div>
+        
+        <div style="margin-top: 30px; display: flex; gap: 10px; justify-content: space-between;">
+            <button type="button" onclick="goToPreviousSection()" class="btn btn-secondary">
+                ← Previous Section
+            </button>
+            <button type="submit" name="save_section_2" class="btn btn-primary">
+                Save & Continue to Section 3
+            </button>
         </div>
     </form>
 </div>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // Show/hide previous training details
-    const previousTraining = document.getElementById('previous_training');
-    const trainingDetailsGroup = document.getElementById('training_details_group');
+    // Course name change handler
+    var courseSelect = document.getElementById('course_name');
+    var branchInput = document.getElementById('branch');
     
-    previousTraining.addEventListener('change', function() {
-        if (this.value === 'yes') {
-            trainingDetailsGroup.style.display = 'block';
+    // Dynamic branch suggestions based on selected course
+    var branchSuggestions = {
+        'BE': ['Mechanical Engineering', 'Civil Engineering', 'Electrical Engineering'],
+        'BTech': ['Computer Science', 'Information Technology', 'Electronics'],
+        'Diploma': ['Mechanical Engineering', 'Civil Engineering', 'Electrical Engineering'],
+        'MTech': ['Computer Science', 'Structural Engineering', 'Thermal Engineering'],
+        'ME': ['Mechanical Engineering', 'Civil Engineering', 'Electrical Engineering'],
+        'BSc': ['Physics', 'Chemistry', 'Mathematics', 'Computer Science'],
+        'MSc': ['Physics', 'Chemistry', 'Mathematics', 'Computer Science'],
+        'BCA': ['Computer Applications'],
+        'MCA': ['Computer Applications'],
+        'BBA': ['General Management', 'Marketing', 'Finance'],
+        'MBA': ['General Management', 'Marketing', 'Finance']
+    };
+    
+    courseSelect.addEventListener('change', function() {
+        var selectedCourse = this.value;
+        
+        // Set branch suggestions if available
+        if (branchSuggestions[selectedCourse]) {
+            branchInput.placeholder = 'e.g., ' + branchSuggestions[selectedCourse].slice(0, 2).join(', ');
         } else {
-            trainingDetailsGroup.style.display = 'none';
+            branchInput.placeholder = 'Enter your branch/specialization';
         }
+        
+        // Clear existing value when course changes
+        if (branchInput.value && selectedCourse !== branchInput.getAttribute('data-last-course')) {
+            branchInput.value = '';
+        }
+        branchInput.setAttribute('data-last-course', selectedCourse);
     });
     
-    // Show/hide current occupation
-    const employmentStatus = document.getElementById('employment_status');
-    const occupationGroup = document.getElementById('occupation_group');
-    
-    employmentStatus.addEventListener('change', function() {
-        if (this.value === 'unemployed') {
-            occupationGroup.style.display = 'none';
-        } else {
-            occupationGroup.style.display = 'block';
-        }
-    });
+    // Trigger change event if a course is pre-selected
+    if (courseSelect.value) {
+        courseSelect.dispatchEvent(new Event('change'));
+    }
 });
+
+// Function to go to previous section - SECTION 2 goes to SECTION 1
+function goToPreviousSection() {
+    // Show loading state
+    var btn = event.target;
+    var originalText = btn.innerHTML;
+    btn.innerHTML = '<span style="display: inline-block; width: 12px; height: 12px; border: 2px solid #ffffff; border-top: 2px solid transparent; border-radius: 50%; animation: spin 1s linear infinite; margin-right: 5px;"></span>Loading...';
+    btn.disabled = true;
+    
+    // Create FormData and send AJAX request
+    var formData = new FormData();
+    formData.append('update_current_section', '1');
+    
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', window.location.href.split('?')[0], true);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState === 4) {
+            if (xhr.status === 200) {
+                try {
+                    var data = JSON.parse(xhr.responseText);
+                    if (data.status === 'success') {
+                        // Redirect to section 1
+                        setTimeout(function() {
+                            var baseUrl = window.location.href.split('?')[0];
+                            window.location.href = baseUrl + '?tab=1';
+                        }, 300);
+                    } else {
+                        throw new Error('Server returned error status');
+                    }
+                } catch (e) {
+                    console.error('AJAX Error:', e);
+                    // Restore button
+                    btn.innerHTML = originalText;
+                    btn.disabled = false;
+                    
+                    // Fallback: direct navigation
+                    setTimeout(function() {
+                        var baseUrl = window.location.href.split('?')[0];
+                        window.location.href = baseUrl + '?tab=1';
+                    }, 500);
+                }
+            } else {
+                console.error('AJAX Error: HTTP ' + xhr.status);
+                // Restore button
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+                
+                // Fallback: direct navigation
+                setTimeout(function() {
+                    var baseUrl = window.location.href.split('?')[0];
+                    window.location.href = baseUrl + '?tab=1';
+                }, 500);
+            }
+        }
+    };
+    
+    xhr.send(formData);
+}
 </script>
+
+<style>
+/* Form styling consistency */
+.form-container {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 30px;
+    background: white;
+    border-radius: 10px;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+}
+
+.form-row {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 20px;
+}
+
+.form-col {
+    flex: 1;
+}
+
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 500;
+    color: #333;
+}
+
+.form-group input,
+.form-group select,
+.form-group textarea {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    font-size: 14px;
+    transition: border-color 0.3s ease;
+    box-sizing: border-box;
+}
+
+.form-group input:focus,
+.form-group select:focus,
+.form-group textarea:focus {
+    outline: none;
+    border-color: #007bff;
+    box-shadow: 0 0 0 2px rgba(0,123,255,0.25);
+}
+
+.required {
+    color: #dc3545;
+}
+
+.alert {
+    padding: 12px;
+    border-radius: 5px;
+    margin-bottom: 20px;
+}
+
+.alert-success {
+    background-color: #d4edda;
+    border: 1px solid #c3e6cb;
+    color: #155724;
+}
+
+.alert-info {
+    background-color: #d1ecf1;
+    border: 1px solid #bee5eb;
+    color: #0c5460;
+}
+
+.custom-select select {
+    background-color: white;
+    background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="%23333" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 5l6 6 6-6"/></svg>');
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 16px;
+    padding-right: 40px;
+}
+
+/* Button styles */
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.3s ease;
+    min-width: 120px;
+}
+
+.btn-primary {
+    background-color: #007bff;
+    color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+    background-color: #0056b3;
+    transform: translateY(-1px);
+}
+
+.btn-secondary {
+    background-color: #6c757d;
+    color: white;
+}
+
+.btn-secondary:hover:not(:disabled) {
+    background-color: #545b62;
+    transform: translateY(-1px);
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none !important;
+}
+
+/* Loading spinner animation */
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+</style>
